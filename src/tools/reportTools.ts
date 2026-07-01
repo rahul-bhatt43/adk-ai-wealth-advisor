@@ -6,16 +6,14 @@ import path from 'path';
 
 export const savePortfolioReportTool = new FunctionTool({
   name: 'save_portfolio_report',
-  description: 'Generates and saves a PDF portfolio report on disk. Returns the file path and metadata.',
+  description: 'Generates and saves a PDF portfolio report on disk using the provided report text. Returns the file path and metadata.',
   parameters: z.object({
     ticker: z.string().describe('The stock symbol analyzed'),
     amount: z.number().describe('Investment amount in USD'),
     riskTolerance: z.string().describe('Risk profile used'),
-    allocation: z.any().describe('The asset allocation details object'),
-    growthProjections: z.any().describe('The compound growth projection details object'),
-    stockData: z.any().describe('The stock analyst findings object')
+    reportText: z.string().describe('The complete text content of the report to write to the PDF (supports headers, lists, and markdown tables)')
   }),
-  execute: async ({ ticker, amount, riskTolerance, allocation, growthProjections, stockData }) => {
+  execute: async ({ ticker, amount, riskTolerance, reportText }) => {
     const symbol = ticker.toUpperCase();
     const reportsDir = path.resolve(process.cwd(), 'reports');
     if (!fs.existsSync(reportsDir)) {
@@ -30,92 +28,117 @@ export const savePortfolioReportTool = new FunctionTool({
     const writeStream = fs.createWriteStream(filePath);
     doc.pipe(writeStream);
 
-    // --- PDF STYLING AND CONTENT ---
+    // --- PDF STYLING AND HEADER ---
     
     // Header Banner
-    doc.rect(0, 0, doc.page.width, 120).fill('#0B192C');
+    doc.rect(0, 0, doc.page.width, 110).fill('#0B192C');
     
     doc.fillColor('#FFFFFF')
-       .fontSize(24)
-       .text('AI WEALTH ADVISOR', 50, 35, { characterSpacing: 2 });
+       .fontSize(22)
+       .font('Helvetica-Bold')
+       .text('AI WEALTH ADVISOR', 50, 25, { characterSpacing: 2 });
        
-    doc.fontSize(10)
+    doc.fontSize(8)
        .fillColor('#A3B7D0')
-       .text('INTELLIGENT MULTI-AGENT INVESTMENT ANALYSIS', 50, 68);
+       .font('Helvetica')
+       .text('INTELLIGENT MULTI-AGENT INVESTMENT ANALYSIS', 50, 55);
 
     doc.fontSize(8)
        .fillColor('#A3B7D0')
-       .text(`Generated: ${new Date().toLocaleDateString()} | Orchestrator: WealthPilot`, 50, 90);
+       .text(`Generated: ${new Date().toLocaleDateString()} | Orchestrator: WealthPilot (Ollama Cloud)`, 50, 75);
 
-    // Document Title
-    doc.fillColor('#0F172A')
-       .fontSize(18)
-       .text(`Investment Analysis Report: ${symbol}`, 50, 150, { underline: true });
+    let yPos = 130;
+    const lines = reportText.split('\n');
 
-    // Section 1: Executive Summary
-    doc.fontSize(12)
-       .fillColor('#1E293B')
-       .text(`This report provides a tailored investment strategy for a principal of $${amount.toLocaleString()} with a ${riskTolerance} risk profile, incorporating analysis of ${stockData.companyName || symbol}.`, 50, 185, { lineGap: 4 });
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      if (!line) {
+        yPos += 8;
+        continue;
+      }
 
-    // Section 2: Stock Analysis Findings
-    doc.rect(50, 240, doc.page.width - 100, 110).fill('#F8FAFC');
-    doc.fillColor('#0F172A').fontSize(11).text('1. STOCK ANALYST FINDINGS', 60, 250);
-    
-    doc.fontSize(9).fillColor('#334155');
-    doc.text(`Company Name: ${stockData.companyName || symbol}`, 60, 270);
-    doc.text(`Ticker Symbol: ${symbol}`, 60, 285);
-    doc.text(`Current Stock Price: $${stockData.currentPrice}`, 60, 300);
-    doc.text(`Price-to-Earnings (P/E) Ratio: ${stockData.peRatio}`, 60, 315);
-    doc.text(`52-Week Range: $${stockData.range52Week.low} - $${stockData.range52Week.high}`, 60, 330);
+      // Check page overflow
+      if (yPos > doc.page.height - 80) {
+        doc.addPage();
+        yPos = 50;
+      }
 
-    // Section 3: Recommended Asset Allocation
-    doc.fillColor('#0F172A').fontSize(11).text('2. TAILORED ASSET ALLOCATION', 50, 370);
-    
-    let yPos = 395;
-    const alloc = allocation.allocation || allocation;
-    
-    for (const [key, details] of Object.entries(alloc)) {
-      const detailObj = details as any;
-      doc.rect(50, yPos, doc.page.width - 100, 25).fill('#F1F5F9');
-      doc.fillColor('#1E293B').fontSize(9).text(`${key.toUpperCase()}: ${detailObj.asset}`, 60, yPos + 8);
-      doc.fillColor('#0F172A').fontSize(9).text(`${detailObj.percentage}%`, 400, yPos + 8);
-      doc.text(`$${detailObj.value.toLocaleString()}`, 480, yPos + 8);
-      yPos += 30;
+      // Header 1: # Title
+      if (line.startsWith('# ')) {
+        const text = line.substring(2).replace(/\*\*/g, '');
+        yPos += 10;
+        doc.fillColor('#0B192C').fontSize(15).font('Helvetica-Bold').text(text, 50, yPos);
+        yPos += 20;
+        continue;
+      }
+
+      // Header 2: ## Section
+      if (line.startsWith('## ')) {
+        const text = line.substring(3).replace(/\*\*/g, '');
+        yPos += 8;
+        doc.fillColor('#1E3A8A').fontSize(11).font('Helvetica-Bold').text(text, 50, yPos);
+        yPos += 16;
+        continue;
+      }
+
+      // Header 3: ### Subsection
+      if (line.startsWith('### ')) {
+        const text = line.substring(4).replace(/\*\*/g, '');
+        yPos += 6;
+        doc.fillColor('#1F2937').fontSize(9).font('Helvetica-Bold').text(text, 50, yPos);
+        yPos += 14;
+        continue;
+      }
+
+      // Table Row: | Col 1 | Col 2 |
+      if (line.startsWith('|') && line.endsWith('|')) {
+        const cells = line.split('|').map(c => c.trim()).filter(c => c !== '');
+        
+        // Skip separator rows (e.g. |:---:|:---:|)
+        if (cells.every(c => c.match(/^:?-+:?$/))) {
+          continue;
+        }
+
+        const isHeader = i > 0 && lines[i - 1].trim().startsWith('|') && lines[i - 1].trim().includes('---') === false && (lines[i+1]?.trim()?.includes('---') || i === 0 || lines[i - 1].trim() === '');
+        const colWidth = (doc.page.width - 100) / cells.length;
+        
+        if (isHeader) {
+          doc.rect(50, yPos - 2, doc.page.width - 100, 18).fill('#0B192C');
+          doc.fillColor('#FFFFFF').fontSize(8).font('Helvetica-Bold');
+        } else {
+          doc.rect(50, yPos - 2, doc.page.width - 100, 18).fill(yPos % 2 === 0 ? '#F8FAFC' : '#FFFFFF');
+          doc.fillColor('#374151').fontSize(8).font('Helvetica');
+        }
+
+        for (let c = 0; c < cells.length; c++) {
+          const cellText = cells[c].replace(/\*\*/g, '');
+          doc.text(cellText, 60 + c * colWidth, yPos + 2, { width: colWidth - 20, ellipsis: true });
+        }
+
+        yPos += 18;
+        continue;
+      }
+
+      // Bullet Point: - item or * item
+      if (line.startsWith('- ') || line.startsWith('* ')) {
+        const text = line.substring(2).replace(/\*\*/g, '');
+        doc.fillColor('#374151').fontSize(8).font('Helvetica');
+        doc.text('•', 50, yPos);
+        doc.text(text, 62, yPos, { width: doc.page.width - 112 });
+        yPos += doc.heightOfString(text, { width: doc.page.width - 112 }) + 4;
+        continue;
+      }
+
+      // Regular Paragraph
+      const cleanLine = line.replace(/\*\*/g, '');
+      doc.fillColor('#374151').fontSize(8).font('Helvetica');
+      doc.text(cleanLine, 50, yPos, { width: doc.page.width - 100 });
+      yPos += doc.heightOfString(cleanLine, { width: doc.page.width - 100 }) + 4;
     }
 
-    // Section 4: 5-Year Compound Growth Forecast
-    doc.fillColor('#0F172A').fontSize(11).text('3. INVESTMENT GROWTH FORECAST (5 YEARS)', 50, 510);
-    
-    doc.fontSize(9).fillColor('#334155')
-       .text(`Initial Investment: $${growthProjections.initialPrincipal.toLocaleString()}`, 50, 530)
-       .text(`Assumed Annual Return Rate: ${(growthProjections.growthRate * 100).toFixed(1)}%`, 50, 545)
-       .text(`Projected Value (5 Yrs): $${growthProjections.finalValue.toLocaleString()}`, 50, 560)
-       .text(`Total Projected Gain: $${growthProjections.totalGain.toLocaleString()}`, 50, 575);
-
-    // Growth Table
-    let tableY = 600;
-    doc.rect(50, tableY, doc.page.width - 100, 20).fill('#0B192C');
-    doc.fillColor('#FFFFFF').fontSize(8)
-       .text('Year', 60, tableY + 6)
-       .text('Starting Balance', 150, tableY + 6)
-       .text('Annual Earnings', 300, tableY + 6)
-       .text('Ending Balance', 450, tableY + 6);
-    
-    tableY += 20;
-    const breakdown = growthProjections.yearlyBreakdown || [];
-    breakdown.forEach((row: any) => {
-      doc.rect(50, tableY, doc.page.width - 100, 18).fill(row.year % 2 === 0 ? '#F8FAFC' : '#FFFFFF');
-      doc.fillColor('#1E293B').fontSize(8)
-         .text(`Year ${row.year}`, 60, tableY + 5)
-         .text(`$${row.startingBalance.toLocaleString()}`, 150, tableY + 5)
-         .text(`$${row.earnings.toLocaleString()}`, 300, tableY + 5)
-         .text(`$${row.endingBalance.toLocaleString()}`, 450, tableY + 5);
-      tableY += 18;
-    });
-
     // Footer
-    doc.fontSize(8).fillColor('#94A3B8')
-       .text('Disclaimer: This is an AI-generated analysis for educational purposes. Consult a certified advisor before making investment decisions.', 50, doc.page.height - 50, { align: 'center', width: doc.page.width - 100 });
+    doc.fontSize(7).fillColor('#94A3B8')
+       .text('Disclaimer: This is an AI-generated analysis for educational purposes. Consult a certified advisor before making investment decisions.', 50, doc.page.height - 40, { align: 'center', width: doc.page.width - 100 });
 
     doc.end();
 

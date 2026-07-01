@@ -1,3 +1,4 @@
+import '../models/register.js';
 import { LlmAgent, AgentTool } from '@google/adk';
 import { stockAnalyst } from './StockAnalyst.js';
 import { portfolioAdvisor } from './PortfolioAdvisor.js';
@@ -5,7 +6,7 @@ import { reportGenerator } from './ReportGenerator.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
-const modelName = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+const modelName = process.env.OLLAMA_MODEL || process.env.GEMINI_MODEL || 'deepseek-v4-flash';
 
 export const wealthPilot = new LlmAgent({
   name: 'WealthPilot',

@@ -1,9 +1,10 @@
+import '../models/register.js';
 import { LlmAgent } from '@google/adk';
 import { calculateAllocationTool, calculateCompoundGrowthTool } from '../tools/portfolioTools.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
-const modelName = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+const modelName = process.env.OLLAMA_MODEL || process.env.GEMINI_MODEL || 'deepseek-v4-flash';
 
 export const portfolioAdvisor = new LlmAgent({
   name: 'PortfolioAdvisor',

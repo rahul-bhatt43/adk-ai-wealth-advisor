@@ -1,9 +1,10 @@
+import '../models/register.js';
 import { LlmAgent } from '@google/adk';
 import { fetchStockPriceTool } from '../tools/stockTools.js';
 import dotenv from 'dotenv';
 dotenv.config();
 
-const modelName = process.env.GEMINI_MODEL || 'gemini-flash-latest';
+const modelName = process.env.OLLAMA_MODEL || process.env.GEMINI_MODEL || 'deepseek-v4-flash';
 
 export const stockAnalyst = new LlmAgent({
   name: 'StockAnalyst',
