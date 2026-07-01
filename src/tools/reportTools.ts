@@ -23,22 +23,26 @@ export const savePortfolioReportTool = new FunctionTool({
     const filename = `wealth_advisor_report_${symbol}_${Date.now()}.pdf`;
     const filePath = path.join(reportsDir, filename);
 
-    // Create a new PDF document using PDFKit
-    const doc = new PDFDocument({ margin: 50 });
-    const writeStream = fs.createWriteStream(filePath);
-    doc.pipe(writeStream);
-
-    // Register local Arial fonts to prevent AFM/Helvetica dependency issues in build envs
+    // Resolve local Arial fonts up front. PDFKit's constructor loads its default
+    // "Helvetica" standard font (an AFM file resolved relative to PDFKit's own
+    // __dirname) before any application code runs. Dev servers that bundle the
+    // agent with esbuild (e.g. `adk web`) inline PDFKit into a single file in a
+    // temp directory, which breaks that __dirname-relative lookup. Passing our
+    // own TTF path as the initial font avoids PDFKit ever touching that code path.
     const fontsDir = path.resolve(process.cwd(), 'fonts');
     const regularFontPath = path.join(fontsDir, 'Arial.ttf');
     const boldFontPath = path.join(fontsDir, 'Arial-Bold.ttf');
-    
-    let useArial = false;
-    if (fs.existsSync(regularFontPath) && fs.existsSync(boldFontPath)) {
+    const useArial = fs.existsSync(regularFontPath) && fs.existsSync(boldFontPath);
+
+    // Create a new PDF document using PDFKit
+    const doc = new PDFDocument({ margin: 50, font: useArial ? regularFontPath : undefined });
+    const writeStream = fs.createWriteStream(filePath);
+    doc.pipe(writeStream);
+
+    if (useArial) {
       doc.registerFont('Arial', regularFontPath);
       doc.registerFont('Arial-Bold', boldFontPath);
       doc.font('Arial'); // Set default font
-      useArial = true;
     }
 
     const regularFont = useArial ? 'Arial' : 'Helvetica';
