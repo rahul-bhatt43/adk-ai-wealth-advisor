@@ -1,5 +1,11 @@
 # AI Wealth Advisor Multi-Agent System (Google ADK)
 
+[![Google ADK](https://img.shields.io/badge/Google%20ADK-1.3.0-blue.svg)](https://github.com/google/adk-js)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](https://www.typescriptlang.org/)
+[![Ollama](https://img.shields.io/badge/Ollama-Cloud-orange.svg)](https://ollama.com)
+[![Model](https://img.shields.io/badge/Model-DeepSeek--v4--Flash-red.svg)](https://deepseek.com)
+[![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
+
 A code-first multi-agent system built using the **Google Agent Development Kit (ADK)** in TypeScript. The system orchestrates a team of specialized financial sub-agents to fetch live market data, analyze news sentiment, calculate asset allocations based on risk profiles, run Monte Carlo growth simulations, compare multiple tickers, and compile the final recommendations into a beautifully formatted PDF report.
 
 ---
