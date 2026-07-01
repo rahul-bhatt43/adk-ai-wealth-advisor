@@ -58,40 +58,85 @@ export const calculateAllocationTool = new FunctionTool({
   }
 });
 
-export const calculateCompoundGrowthTool = new FunctionTool({
-  name: 'calculate_compound_growth',
-  description: 'Projects the compound growth of an investment over a period of years given an annual return rate.',
+// Annualized return volatility (standard deviation) assumed per risk profile.
+// These are illustrative, not derived from live historical data - documented
+// here so the assumption is visible to whoever tunes it next.
+const RISK_VOLATILITY: Record<string, number> = {
+  conservative: 0.06,
+  moderate: 0.12,
+  aggressive: 0.22,
+};
+
+const SIMULATION_PATHS = 2000;
+
+/** Standard-normal random variable via the Box-Muller transform. */
+function sampleStandardNormal(): number {
+  const u1 = Math.random() || Number.EPSILON;
+  const u2 = Math.random();
+  return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+}
+
+function percentileOf(sortedValues: number[], p: number): number {
+  const idx = Math.min(sortedValues.length - 1, Math.floor(p * (sortedValues.length - 1)));
+  return parseFloat(sortedValues[idx].toFixed(2));
+}
+
+export const simulatePortfolioGrowthTool = new FunctionTool({
+  name: 'simulate_portfolio_growth',
+  description: 'Runs a Monte Carlo simulation of portfolio growth over a time horizon and returns a probabilistic range (10th/50th/90th percentile), instead of a single deterministic compound-interest number.',
   parameters: z.object({
     amount: z.number().describe('Initial principal amount in USD'),
-    annualReturnRate: z.number().describe('Expected annual return rate as a decimal (e.g. 0.08 for 8%)'),
+    annualReturnRate: z.number().describe('Expected mean annual return rate as a decimal (e.g. 0.08 for 8%)'),
+    riskTolerance: z.enum(['conservative', 'moderate', 'aggressive']).describe('Used to select the annual return volatility for the simulation'),
     years: z.number().describe('Investment horizon in years'),
   }),
-  execute: async ({ amount, annualReturnRate, years }) => {
-    let currentValue = amount;
-    const yearlyBreakdown: Array<{ year: number; startingBalance: number; earnings: number; endingBalance: number }> = [];
+  execute: async ({ amount, annualReturnRate, riskTolerance, years }) => {
+    const sigma = RISK_VOLATILITY[riskTolerance] ?? RISK_VOLATILITY.moderate;
 
-    for (let i = 1; i <= years; i++) {
-      const starting = currentValue;
-      const earnings = currentValue * annualReturnRate;
-      currentValue = currentValue + earnings;
-      
-      yearlyBreakdown.push({
-        year: i,
-        startingBalance: parseFloat(starting.toFixed(2)),
-        earnings: parseFloat(earnings.toFixed(2)),
-        endingBalance: parseFloat(currentValue.toFixed(2))
-      });
+    const finalValues: number[] = [];
+    // One sorted sample array per year, so we can report a percentile band
+    // for the whole trajectory, not just the final year.
+    const yearlySamples: number[][] = Array.from({ length: years }, () => []);
+
+    for (let sim = 0; sim < SIMULATION_PATHS; sim++) {
+      let balance = amount;
+      for (let year = 0; year < years; year++) {
+        const yearlyReturn = annualReturnRate + sigma * sampleStandardNormal();
+        balance = balance * (1 + yearlyReturn);
+        yearlySamples[year].push(balance);
+      }
+      finalValues.push(balance);
     }
 
-    console.log(`[Tool calculate_compound_growth] Projected growth for $${amount} over ${years} years at ${annualReturnRate * 100}% rate: $${currentValue.toFixed(2)}`);
+    finalValues.sort((a, b) => a - b);
+    const yearlyBreakdown = yearlySamples.map((samples, idx) => {
+      const sorted = [...samples].sort((a, b) => a - b);
+      return {
+        year: idx + 1,
+        pessimistic10th: percentileOf(sorted, 0.10),
+        median50th: percentileOf(sorted, 0.50),
+        optimistic90th: percentileOf(sorted, 0.90),
+      };
+    });
+
+    const deterministicEstimate = parseFloat((amount * Math.pow(1 + annualReturnRate, years)).toFixed(2));
+
+    console.log(`[Tool simulate_portfolio_growth] ${SIMULATION_PATHS} simulations for $${amount} over ${years}yr @ mean ${annualReturnRate * 100}% / vol ${sigma * 100}%`);
 
     return {
       initialPrincipal: amount,
-      growthRate: annualReturnRate,
+      meanAnnualReturn: annualReturnRate,
+      assumedVolatility: sigma,
+      simulations: SIMULATION_PATHS,
       years,
-      finalValue: parseFloat(currentValue.toFixed(2)),
-      totalGain: parseFloat((currentValue - amount).toFixed(2)),
-      yearlyBreakdown
+      // Kept for reference/backwards comparison against the old flat-rate model.
+      deterministicEstimate,
+      projection: {
+        pessimistic10th: percentileOf(finalValues, 0.10),
+        median50th: percentileOf(finalValues, 0.50),
+        optimistic90th: percentileOf(finalValues, 0.90),
+      },
+      yearlyBreakdown,
     };
   }
 });

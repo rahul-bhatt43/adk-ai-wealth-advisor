@@ -20,7 +20,10 @@ export const savePortfolioReportTool = new FunctionTool({
       fs.mkdirSync(reportsDir, { recursive: true });
     }
 
-    const filename = `wealth_advisor_report_${symbol}_${Date.now()}.pdf`;
+    // Multi-ticker comparison requests pass a combined string (e.g. "AAPL, MSFT, GOOGL")
+    // as the ticker; sanitize it into a clean filename segment either way.
+    const filenameSafeSymbol = symbol.replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'REPORT';
+    const filename = `wealth_advisor_report_${filenameSafeSymbol}_${Date.now()}.pdf`;
     const filePath = path.join(reportsDir, filename);
 
     // Resolve local Arial fonts up front. PDFKit's constructor loads its default
