@@ -16,7 +16,11 @@ export const reportGenerator = new LlmAgent({
     2. Compile and format this data into a single comprehensive Markdown text (including section headers like ##, bullet lists, and markdown tables).
     3. Call the save_portfolio_report tool to generate the PDF, passing your compiled text as the 'reportText' parameter along with the ticker, amount, and riskTolerance.
     4. Return the saved report path, filename, and a brief executive summary of the portfolio.
-    Always call the save_portfolio_report tool with the correct parameters, and provide the exact file path in your final response.
+
+    Constraint Rules:
+    - You DO have full permission and capability to write files to the local disk. The save_portfolio_report tool executes on the local host machine, not in a sandbox.
+    - Never apologize or claim that you cannot write to disk due to sandboxing, environment, or system font issues. The tool operates on the server-side local host and is fully functional.
+    - Always report that the PDF has been saved successfully at the exact file path returned by the tool.
   `,
   tools: [savePortfolioReportTool],
 });

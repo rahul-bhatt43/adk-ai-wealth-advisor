@@ -28,6 +28,22 @@ export const savePortfolioReportTool = new FunctionTool({
     const writeStream = fs.createWriteStream(filePath);
     doc.pipe(writeStream);
 
+    // Register local Arial fonts to prevent AFM/Helvetica dependency issues in build envs
+    const fontsDir = path.resolve(process.cwd(), 'fonts');
+    const regularFontPath = path.join(fontsDir, 'Arial.ttf');
+    const boldFontPath = path.join(fontsDir, 'Arial-Bold.ttf');
+    
+    let useArial = false;
+    if (fs.existsSync(regularFontPath) && fs.existsSync(boldFontPath)) {
+      doc.registerFont('Arial', regularFontPath);
+      doc.registerFont('Arial-Bold', boldFontPath);
+      doc.font('Arial'); // Set default font
+      useArial = true;
+    }
+
+    const regularFont = useArial ? 'Arial' : 'Helvetica';
+    const boldFont = useArial ? 'Arial-Bold' : 'Helvetica-Bold';
+
     // --- PDF STYLING AND HEADER ---
     
     // Header Banner
@@ -35,12 +51,12 @@ export const savePortfolioReportTool = new FunctionTool({
     
     doc.fillColor('#FFFFFF')
        .fontSize(22)
-       .font('Helvetica-Bold')
+       .font(boldFont)
        .text('AI WEALTH ADVISOR', 50, 25, { characterSpacing: 2 });
        
     doc.fontSize(8)
        .fillColor('#A3B7D0')
-       .font('Helvetica')
+       .font(regularFont)
        .text('INTELLIGENT MULTI-AGENT INVESTMENT ANALYSIS', 50, 55);
 
     doc.fontSize(8)
@@ -67,7 +83,7 @@ export const savePortfolioReportTool = new FunctionTool({
       if (line.startsWith('# ')) {
         const text = line.substring(2).replace(/\*\*/g, '');
         yPos += 10;
-        doc.fillColor('#0B192C').fontSize(15).font('Helvetica-Bold').text(text, 50, yPos);
+        doc.fillColor('#0B192C').fontSize(15).font(boldFont).text(text, 50, yPos);
         yPos += 20;
         continue;
       }
@@ -76,7 +92,7 @@ export const savePortfolioReportTool = new FunctionTool({
       if (line.startsWith('## ')) {
         const text = line.substring(3).replace(/\*\*/g, '');
         yPos += 8;
-        doc.fillColor('#1E3A8A').fontSize(11).font('Helvetica-Bold').text(text, 50, yPos);
+        doc.fillColor('#1E3A8A').fontSize(11).font(boldFont).text(text, 50, yPos);
         yPos += 16;
         continue;
       }
@@ -85,7 +101,7 @@ export const savePortfolioReportTool = new FunctionTool({
       if (line.startsWith('### ')) {
         const text = line.substring(4).replace(/\*\*/g, '');
         yPos += 6;
-        doc.fillColor('#1F2937').fontSize(9).font('Helvetica-Bold').text(text, 50, yPos);
+        doc.fillColor('#1F2937').fontSize(9).font(boldFont).text(text, 50, yPos);
         yPos += 14;
         continue;
       }
@@ -104,10 +120,10 @@ export const savePortfolioReportTool = new FunctionTool({
         
         if (isHeader) {
           doc.rect(50, yPos - 2, doc.page.width - 100, 18).fill('#0B192C');
-          doc.fillColor('#FFFFFF').fontSize(8).font('Helvetica-Bold');
+          doc.fillColor('#FFFFFF').fontSize(8).font(boldFont);
         } else {
           doc.rect(50, yPos - 2, doc.page.width - 100, 18).fill(yPos % 2 === 0 ? '#F8FAFC' : '#FFFFFF');
-          doc.fillColor('#374151').fontSize(8).font('Helvetica');
+          doc.fillColor('#374151').fontSize(8).font(regularFont);
         }
 
         for (let c = 0; c < cells.length; c++) {
@@ -122,7 +138,7 @@ export const savePortfolioReportTool = new FunctionTool({
       // Bullet Point: - item or * item
       if (line.startsWith('- ') || line.startsWith('* ')) {
         const text = line.substring(2).replace(/\*\*/g, '');
-        doc.fillColor('#374151').fontSize(8).font('Helvetica');
+        doc.fillColor('#374151').fontSize(8).font(regularFont);
         doc.text('•', 50, yPos);
         doc.text(text, 62, yPos, { width: doc.page.width - 112 });
         yPos += doc.heightOfString(text, { width: doc.page.width - 112 }) + 4;
@@ -131,7 +147,7 @@ export const savePortfolioReportTool = new FunctionTool({
 
       // Regular Paragraph
       const cleanLine = line.replace(/\*\*/g, '');
-      doc.fillColor('#374151').fontSize(8).font('Helvetica');
+      doc.fillColor('#374151').fontSize(8).font(regularFont);
       doc.text(cleanLine, 50, yPos, { width: doc.page.width - 100 });
       yPos += doc.heightOfString(cleanLine, { width: doc.page.width - 100 }) + 4;
     }
