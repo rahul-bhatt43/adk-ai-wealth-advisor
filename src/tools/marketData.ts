@@ -68,8 +68,6 @@ export async function fetchLivePrice(ticker: string): Promise<LivePriceResult> {
         const low52 = meta.fiftyTwoWeekLow !== undefined ? meta.fiftyTwoWeekLow : currentPrice * 0.9;
         const companyName = meta.longName || meta.shortName || `${symbol} Inc.`;
 
-        console.log(`[marketData] Live price for ${symbol}: $${currentPrice} (Yahoo Finance)`);
-
         return {
           ticker: symbol,
           companyName,
@@ -108,9 +106,18 @@ export async function fetchLivePrice(ticker: string): Promise<LivePriceResult> {
 
 /**
  * Fetches real fundamentals (P/E, EPS, market cap, dividend yield) from
- * Financial Modeling Prep. Requires FMP_API_KEY. Falls back to a small
- * static seed table if the key is missing, the request fails, or the plan
- * doesn't cover the ticker/endpoint.
+ * Financial Modeling Prep's "stable" API. Requires FMP_API_KEY.
+ *
+ * FMP retired its legacy /api/v3/* endpoints for keys issued after
+ * 2025-08-31 (they now 403 with "Legacy Endpoint"), and the replacement
+ * /stable/* endpoints reshuffled where these fields live:
+ *   - marketCap        -> /stable/quote            (quote.marketCap)
+ *   - P/E ratio         -> NOT a direct field anymore; /stable/key-metrics-ttm
+ *                          only exposes earningsYieldTTM (= 1 / P/E), so we invert it
+ *   - EPS (TTM)         -> /stable/ratios-ttm (netIncomePerShareTTM)
+ *   - dividend yield    -> /stable/ratios-ttm (dividendYieldTTM)
+ * All three calls run in parallel; any individual failure just leaves that
+ * field null rather than discarding the whole result.
  */
 export async function fetchFundamentals(ticker: string): Promise<FundamentalsResult> {
   const symbol = ticker.toUpperCase();
@@ -118,39 +125,38 @@ export async function fetchFundamentals(ticker: string): Promise<FundamentalsRes
 
   if (apiKey) {
     try {
-      const response = await fetch(
-        `https://financialmodelingprep.com/api/v3/quote/${symbol}?apikey=${apiKey}`
-      );
-      if (response.ok) {
-        const data = await response.json() as any[];
-        const quote = Array.isArray(data) ? data[0] : undefined;
-        if (quote && quote.pe !== undefined) {
-          console.log(`[marketData] Live fundamentals for ${symbol}: P/E ${quote.pe} (Financial Modeling Prep)`);
+      const [quoteRes, ratiosRes, keyMetricsRes] = await Promise.all([
+        fetch(`https://financialmodelingprep.com/stable/quote?symbol=${symbol}&apikey=${apiKey}`),
+        fetch(`https://financialmodelingprep.com/stable/ratios-ttm?symbol=${symbol}&apikey=${apiKey}`),
+        fetch(`https://financialmodelingprep.com/stable/key-metrics-ttm?symbol=${symbol}&apikey=${apiKey}`),
+      ]);
 
-          let dividendYield: number | null = null;
-          try {
-            const ratiosResponse = await fetch(
-              `https://financialmodelingprep.com/api/v3/ratios-ttm/${symbol}?apikey=${apiKey}`
-            );
-            if (ratiosResponse.ok) {
-              const ratiosData = await ratiosResponse.json() as any[];
-              dividendYield = ratiosData?.[0]?.dividendYieldTTM ?? null;
-            }
-          } catch {
-            // Dividend yield is a "nice to have" second call; ignore failures here
-            // and still return the primary quote data below.
-          }
+      const quote = quoteRes.ok ? (await quoteRes.json() as any[])?.[0] : undefined;
+      const ratios = ratiosRes.ok ? (await ratiosRes.json() as any[])?.[0] : undefined;
+      const keyMetrics = keyMetricsRes.ok ? (await keyMetricsRes.json() as any[])?.[0] : undefined;
 
-          return {
-            ticker: symbol,
-            peRatio: quote.pe !== null ? parseFloat(Number(quote.pe).toFixed(2)) : null,
-            eps: quote.eps !== null ? parseFloat(Number(quote.eps).toFixed(2)) : null,
-            marketCap: quote.marketCap ?? null,
-            dividendYield,
-            dataSource: 'live',
-            provider: 'financialmodelingprep',
-          };
-        }
+      const earningsYield = keyMetrics?.earningsYieldTTM;
+      const peRatio = typeof earningsYield === 'number' && earningsYield > 0
+        ? parseFloat((1 / earningsYield).toFixed(2))
+        : null;
+      const eps = typeof ratios?.netIncomePerShareTTM === 'number'
+        ? parseFloat(ratios.netIncomePerShareTTM.toFixed(2))
+        : null;
+      const dividendYield = typeof ratios?.dividendYieldTTM === 'number' ? ratios.dividendYieldTTM : null;
+      const marketCap = typeof quote?.marketCap === 'number' ? quote.marketCap : null;
+
+      // Only call this "live" if we actually got the headline figure (P/E).
+      // A 200 response with none of the fields populated isn't usable data.
+      if (peRatio !== null) {
+        return {
+          ticker: symbol,
+          peRatio,
+          eps,
+          marketCap,
+          dividendYield,
+          dataSource: 'live',
+          provider: 'financialmodelingprep',
+        };
       }
     } catch (err) {
       console.warn(`[marketData] Live fundamentals fetch failed for ${symbol}, using fallback data.`, err);

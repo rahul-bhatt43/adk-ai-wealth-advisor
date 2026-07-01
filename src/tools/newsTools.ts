@@ -49,8 +49,6 @@ export const fetchStockNewsTool = new FunctionTool({
                 summary: item.summary,
               }));
 
-            console.log(`[Tool fetch_stock_news] Fetched ${headlines.length} live headlines for ${symbol} (Finnhub)`);
-
             return {
               ticker: symbol,
               headlines,
